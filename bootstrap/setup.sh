@@ -13,6 +13,7 @@ WORKLOAD_RG="${WORKLOAD_RG:-twotier-dev-rg}"
 GITHUB_OWNER="${GITHUB_OWNER:-MichaelOlivier96}"
 GITHUB_REPO="${GITHUB_REPO:-azure-terraform-cicd}"
 GITHUB_ENV="${GITHUB_ENV:-production}"
+OIDC_SUB_PREFIX="${OIDC_SUB_PREFIX:-}"
 STATE_CONTAINER="${STATE_CONTAINER:-tfstate}"
 DB_SECRET_NAME="${DB_SECRET_NAME:-db-admin-password}"
 
@@ -68,12 +69,14 @@ ensure_federated_cred() {
   local cred_name="$2"
   local subject="$3"
 
-  if az identity federated-credential show \
+  local existing_subject
+  existing_subject=$(az identity federated-credential show \
     --name "$cred_name" \
     --identity-name "$identity_name" \
-    --resource-group "$BOOTSTRAP_RG" >/dev/null 2>&1; then
-    log "Federated credential '${cred_name}' already exists on '${identity_name}'"
-  else
+    --resource-group "$BOOTSTRAP_RG" \
+    --query subject -o tsv 2>/dev/null || true)
+
+  if [[ -z "$existing_subject" ]]; then
     log "Creating federated credential '${cred_name}' on '${identity_name}' (sub: ${subject})"
     az identity federated-credential create \
       --name "$cred_name" \
@@ -82,6 +85,17 @@ ensure_federated_cred() {
       --issuer "https://token.actions.githubusercontent.com" \
       --subject "$subject" \
       --audiences "api://AzureADTokenExchange" >/dev/null
+  elif [[ "$existing_subject" != "$subject" ]]; then
+    log "Updating federated credential '${cred_name}' on '${identity_name}' (sub: ${subject})"
+    az identity federated-credential update \
+      --name "$cred_name" \
+      --identity-name "$identity_name" \
+      --resource-group "$BOOTSTRAP_RG" \
+      --issuer "https://token.actions.githubusercontent.com" \
+      --subject "$subject" \
+      --audiences "api://AzureADTokenExchange" >/dev/null
+  else
+    log "Federated credential '${cred_name}' already matches on '${identity_name}' (sub: ${subject})"
   fi
 }
 
@@ -236,10 +250,17 @@ PLAN_PRINCIPAL_ID=$(az identity show -g "$BOOTSTRAP_RG" -n "$PLAN_IDENTITY_NAME"
 APPLY_CLIENT_ID=$(az identity show -g "$BOOTSTRAP_RG" -n "$APPLY_IDENTITY_NAME" --query clientId -o tsv)
 APPLY_PRINCIPAL_ID=$(az identity show -g "$BOOTSTRAP_RG" -n "$APPLY_IDENTITY_NAME" --query principalId -o tsv)
 
-# 6. OIDC Federated Identity Credentials
-ensure_federated_cred "$PLAN_IDENTITY_NAME" "github-pr" "repo:${GITHUB_OWNER}/${GITHUB_REPO}:pull_request"
-ensure_federated_cred "$PLAN_IDENTITY_NAME" "github-main" "repo:${GITHUB_OWNER}/${GITHUB_REPO}:ref:refs/heads/main"
-ensure_federated_cred "$APPLY_IDENTITY_NAME" "github-prod-env" "repo:${GITHUB_OWNER}/${GITHUB_REPO}:environment:${GITHUB_ENV}"
+# 6. OIDC Federated Identity Credentials (supports GitHub immutable OIDC subjects)
+if [[ -z "$OIDC_SUB_PREFIX" ]] && command -v gh >/dev/null 2>&1; then
+  OIDC_SUB_PREFIX=$(gh api "repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/oidc/customization/sub" \
+    --jq '.sub_claim_prefix // empty' 2>/dev/null || true)
+fi
+OIDC_SUB_PREFIX="${OIDC_SUB_PREFIX:-repo:${GITHUB_OWNER}/${GITHUB_REPO}}"
+log "Using OIDC subject prefix: ${OIDC_SUB_PREFIX}"
+
+ensure_federated_cred "$PLAN_IDENTITY_NAME" "github-pr" "${OIDC_SUB_PREFIX}:pull_request"
+ensure_federated_cred "$PLAN_IDENTITY_NAME" "github-main" "${OIDC_SUB_PREFIX}:ref:refs/heads/main"
+ensure_federated_cred "$APPLY_IDENTITY_NAME" "github-prod-env" "${OIDC_SUB_PREFIX}:environment:${GITHUB_ENV}"
 
 # 7. Least-Privilege RBAC Assignments
 ensure_role_assignment "$PLAN_PRINCIPAL_ID" "ServicePrincipal" "Reader" "$WORKLOAD_RG_ID"
