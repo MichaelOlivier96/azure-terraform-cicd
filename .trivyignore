@@ -1,0 +1,9 @@
+# Trivy IaC misconfiguration suppressions (ADR-006).
+# Only verified, intentional Project #1 lab trade-offs are documented here.
+# Critical protections (such as AVD-AZU-0050 blocking public SSH port 22) remain enforced.
+# Any additional baseline findings will be audited on the first live CI run rather than pre-suppressed blindly.
+
+# modules/network/main.tf: Intentionally permits inbound TCP port 80 from Internet
+# to the public Nginx demo VM (Allow-HTTP-Inbound). Production deployments terminate
+# TLS behind Azure Application Gateway or Azure Front Door instead of direct VM HTTP.
+AVD-AZU-0047

@@ -1,0 +1,11 @@
+# Checkov IaC security policy configuration (ADR-006).
+# Intentional Project #1 lab trade-offs are documented here after auditing the
+# live CI scan; critical misconfigurations (e.g., public SSH CKV_AZURE_9)
+# must never be suppressed.
+directory:
+  - .
+framework:
+  - terraform
+compact: true
+quiet: true
+soft-fail: false
