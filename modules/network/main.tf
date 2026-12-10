@@ -58,19 +58,6 @@ resource "azurerm_network_security_group" "web" {
     destination_address_prefix = "*"
   }
 
-  # Intentional Phase 4 security & formatting gate test (will be reverted before merge)
-  security_rule {
-    name = "Allow-SSH-Insecure-Test"
-    priority = 110
-    direction = "Inbound"
-    access = "Allow"
-    protocol = "Tcp"
-    source_port_range = "*"
-    destination_port_range = "22"
-    source_address_prefix = "*"
-    destination_address_prefix = "*"
-  }
-
   # Public SSH (port 22) is intentionally omitted for maximum security posture.
   # Operator access uses Azure CLI (`az vm run-command invoke` / Serial Console),
   # or Azure Bastion in production environments.

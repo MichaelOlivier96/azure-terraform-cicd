@@ -1,7 +1,8 @@
 locals {
   name_prefix = "${var.project_name}-${var.environment}"
   common_tags = merge(var.tags, {
-    environment = var.environment
+    environment  = var.environment
+    deployed_via = "github-actions"
   })
 }
 
